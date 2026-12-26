@@ -1,48 +1,32 @@
 # 发布指南
 
-本包已准备好发布（0.1.0 纯 Host 版）。以下步骤需要你在**自己的账号**下执行。
+本包目前通过 GitHub 仓库直接安装，**不发 npm**。DSH 插件市场（dsh-market）的收录来自
+`awesome-dsh-plugin/awesome-dsh-plugin` 的 `data/plugins/*.yml`，提交方式是一个 PR。
 
-## 前置条件
+## 当前状态
 
-```bash
-npm login                          # 登录你的 npm 账号
-gh auth login                      # 登录你的 GitHub 账号
+- GitHub：https://github.com/limingle1203/dsh-intent-refiner （public）
+- 安装：`dsh plugin add github:limingle1203/dsh-intent-refiner`
+- 市场：已向 `awesome-dsh-plugin/awesome-dsh-plugin` 提交收录条目（一个 YAML 文件）
+
+## 市场收录条目
+
+文件：`data/plugins/limingle1203__dsh-intent-refiner.yml`
+
+```yaml
+url: https://github.com/limingle1203/dsh-intent-refiner
+name: limingle1203/dsh-intent-refiner
+category: ui
+description:
+  en: Manual dock panel that rewrites a casual Chinese/English message into one clear instruction to copy and paste yourself.
+  zh: 输入框上方的手动改写面板：贴一段口语化的话，改成 AI 好懂的完整指令，复制后自己粘贴发送。
 ```
 
-## 1. 发布到 npm
+注意：`description` 里如果有 `: `（冒号加空格）必须加引号。仓库要满 1 天才能过 CI。
 
-```bash
-cd dsh-intent-refiner
-npm run build                      # tsc 编译到 lib/
-npm publish --access public        # 首次发布；后续为 npm publish
-```
+## 发布新版本
 
-发布后验证：
-
-```bash
-dsh plugin --profile web add dsh-intent-refiner
-dsh web                            # 启动无报错即加载成功
-```
-
-## 2. 创建 GitHub 仓库并推送
-
-```bash
-gh repo create dsh-intent-refiner --public --source=. --push
-# 打上 dsh-plugin 标签（插件市场按此标签收录）
-gh repo edit dsh-intent-refiner --add-topic dsh-plugin --add-topic deepseek-harness
-```
-
-## 3. 提交社区市场收录
-
-打开 https://dshopen.org 提交收录申请，提供：
-- npm 包名：`dsh-intent-refiner`
-- GitHub 仓库地址
-- 许可证（本包为 MIT）
-
-收录后可在 README 放上市场徽章。
-
-## 后续版本（浏览器半侧 UI）
-
-开关条 + 预览卡片的 `client.js` 需在 DSH monorepo 内用 `clientBundle` 构建，
-届时恢复 `package.json` 的 `dsh.client` 声明与 `./client` export 后发新版本。
-参考实现见 `src/client/`。
+1. 改 `package.json` 的 `version`
+2. 把 `lib/`（编译产物）和 `client.js` 一起提交——市场从仓库根直接装，没有构建步骤
+3. `git tag vX.Y.Z && git push origin main --tags`
+4. 市场条目不需要改版本号（只指向仓库）

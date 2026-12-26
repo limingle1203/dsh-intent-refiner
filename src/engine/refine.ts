@@ -1,10 +1,13 @@
 /**
- * Refine pipeline core: decompose ambiguous input into an executable instruction.
- * Providers (rule / llm / openai / ollama) share this contract and render path.
+ * Refine pipeline core: turn a casual message into a self-contained instruction
+ * the user can paste to an AI assistant. Providers share this contract and
+ * render path.
  * @module dsh-intent-refiner/engine
  */
 
 export interface RefineIntent {
+  /** Ready-to-paste message. Optional: older providers only fill goal. */
+  rewritten?: string
   goal: string
   subtasks: string[]
   constraints: string[]
@@ -16,7 +19,7 @@ export interface RefineResult {
   original: string
   rewritten: string
   intent: RefineIntent
-  channel: 'fast' | 'full'
+  channel: 'identity' | 'full'
 }
 
 export interface RefineOptions {
@@ -24,55 +27,50 @@ export interface RefineOptions {
   riskLevel: string
 }
 
-/** Vague/anaphoric words that suggest a rewrite would help. */
-const AMBIGUOUS_WORDS = [
-  '这个', '那个', '上面', '下面', '不太对', '不对', '随便', '弄一下', '看看', '搞一下',
-]
+/** Whole messages that carry nothing to clarify. */
+const SMALL_TALK = new Set([
+  '你好', '早', '早安', '晚安', '在吗', '在呢', '嗯', '嗯嗯', '好的', '好', '谢谢', '哈哈',
+  '哈哈哈哈', '念念', 'ok', 'OK', '收到', '行', '可以',
+])
 
-/** Words that imply an irreversible or high-impact action. */
-const HIGH_RISK_WORDS = [
-  '删除', '删掉', '覆盖', '发布', '发送', '付款', '支付', '修改数据', '上线', '合并', '清空',
-]
+/** Commands, code, or already-structured prompts pass through untouched. */
+const STRUCTURED = /^(?:\/|`|【|#)/u
 
 /**
- * Fast channel gate: short or already-clear input passes through untouched.
+ * Fast channel gate: skip messages that have nothing to clarify, or that are
+ * commands / code / already-structured. Kept for compatibility; the manual
+ * converter does not need it.
  */
 export function shouldSkip(text: string): boolean {
   const trimmed = text.trim()
-  if (trimmed.length <= 4) return true
-  const needsRefine = AMBIGUOUS_WORDS.some((word) => trimmed.includes(word))
-    || HIGH_RISK_WORDS.some((word) => trimmed.includes(word))
-  return !needsRefine
+  if (trimmed.length <= 6) return true
+  if (STRUCTURED.test(trimmed)) return true
+  return SMALL_TALK.has(trimmed)
 }
 
 function deriveGoal(text: string): string {
   return text.replace(/[，。！？、；\s]+$/u, '')
 }
 
-function classifyRisk(text: string): RefineIntent['risk'] {
-  return HIGH_RISK_WORDS.some((word) => text.includes(word)) ? 'high' : 'medium'
+/**
+ * Render the final text to paste. New-model output carries `intent.rewritten`
+ * (one ready-to-paste message); when a provider didn't produce it, fall back to
+ * the neutral annotation around the original words.
+ */
+export function render(intent: RefineIntent, original: string): string {
+  if (typeof intent.rewritten === 'string' && intent.rewritten.trim() !== '') return intent.rewritten.trim()
+  const lines = [`原话：${original}`, `目标：${intent.goal}`]
+  if (intent.constraints.length > 0) lines.push(`约束：${intent.constraints.join('；')}`)
+  if (intent.clarifications.length > 0) lines.push(`缺：${intent.clarifications.join('；')}`)
+  return lines.join('\n')
 }
 
-/** Render a structured intent into the canonical rewritten instruction. */
-export function render(intent: RefineIntent): string {
-  const steps = intent.subtasks.length > 0
-    ? intent.subtasks.map((step, index) => `${index + 1}. ${step}`).join('；')
-    : '1. 明确任务对象与范围；2. 拆解为可执行子步骤；3. 产出结果并自检。'
-  return [
-    `【任务目标】${intent.goal}`,
-    `【执行步骤】${steps}`,
-    `【约束】${intent.constraints.length > 0 ? intent.constraints.join('；') : '遵循原意，不臆造事实，不确定处标注待确认'}`,
-    `【待确认】${intent.clarifications.length > 0 ? intent.clarifications.join('；') : '无'}`,
-  ].join('\n')
+/** Length gate: a rewrite may add at most ~100% plus 200 chars. */
+export function tooLong(original: string, rewritten: string): boolean {
+  return rewritten.length > original.length * 2.0 + 200
 }
 
-/** Offline, dependency-free provider used as the default and as the LLM fallback. */
+/** Offline provider: never rewrites; the original text is returned as-is. */
 export function ruleIntent(text: string): RefineIntent {
-  const constraints: string[] = []
-  if (text.includes('随便')) constraints.push('保持简洁，不要过度铺陈')
-  if (text.includes('正式')) constraints.push('语气正式')
-  const clarifications: string[] = []
-  const risk = classifyRisk(text)
-  if (risk === 'high') clarifications.push('该任务涉及高风险操作，请先确认范围与影响')
-  return { goal: deriveGoal(text), subtasks: [], constraints, clarifications, risk }
+  return { goal: deriveGoal(text), subtasks: [], constraints: [], clarifications: [], risk: 'low' }
 }

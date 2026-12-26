@@ -1,16 +1,18 @@
 # dsh-intent-refiner bundle patch：在 profile 中挂载意图转译器插件。
-# 默认 enabled: true 以便安装后即可用；用户可在插件设置卡片关闭。
+# 默认 enabled: false（设计稿：默认关闭、零打扰）；由输入栏下方开关或设置卡片开启。
+# provider: llm = 用宿主当前默认模型来改写；llmProvider/model 留空即跟随宿主。
 - insert:
     - id: intent-refiner
       name: 'dsh-intent-refiner'
       disabled: false
       config:
-        enabled: true
+        enabled: false
         mode: direct
         riskLevel: balanced
-        provider: rule
+        provider: llm
         model: ''
-        llmProvider: deepseek
+        llmProvider: ''
         baseUrl: ''
         apiKey: ''
-        timeoutMs: 1500
+        maxTokens: 512
+        timeoutMs: 12000

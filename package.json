@@ -1,10 +1,10 @@
 {
   "name": "dsh-intent-refiner",
-  "description": "Intent refiner for DeepSeek Harness: decompose and rewrite ambiguous user input into executable instructions, gated by an opt-in switch.",
-  "version": "0.1.0",
+  "description": "Intent refiner for DeepSeek Harness: paste a casual message in the dock panel and get one clear message to copy and paste to the AI yourself (no automatic rewriting, no auto-send).",
+  "version": "0.3.0",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test:e2e": "node test/e2e-refine.mjs"
+    "test": "node test/e2e-refine.mjs"
   },
   "publishConfig": {
     "access": "public"
@@ -17,15 +17,21 @@
       "types": "./lib/index.d.ts",
       "default": "./lib/index.js"
     },
+    "./client": "./client.js",
     "./package.json": "./package.json"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": ["@deepseek-ai/dsh-client-ui-slots"]
     }
   },
   "files": [
     "lib",
+    "client.js",
     "src",
     "cordis.patch.yml",
     "README.md",
@@ -41,14 +47,12 @@
   "engines": {
     "node": "^22.19 || >=24"
   },
-  "dependencies": {
-    "@deepseek-ai/schemastery": "^3.20.1"
-  },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.2.1",
     "@deepseek-ai/dsh-agent": "^0.3.0-rc.5",
     "@deepseek-ai/dsh-error": "0.3.0-rc.5",
-    "@deepseek-ai/dsh-llm": "^0.3.0-rc.5"
+    "@deepseek-ai/dsh-llm": "^0.3.0-rc.5",
+    "@deepseek-ai/schemastery": "^3.20.1"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "^4.2.1",

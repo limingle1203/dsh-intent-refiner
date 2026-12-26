@@ -5,7 +5,14 @@
  *
  * M1: the "direct" path rewrites the incoming user message on the first step via
  * the `agent/pre-step` waterfall. Refine engine supports rule / llm / openai / ollama.
- * Preview-card UI and the composer switch land in M3.
+ *
+ * M3 (this file): the browser half ships in `client.js` and talks to this host half
+ * over same-origin routes:
+ *   - `/state`      GET/POST the runtime on/off switch (composer switch bar).
+ *   - `/refine`     POST {text} → structured decompose (rule/llm/openai/ollama).
+ *   - `/last-refine` GET the most recent refine result (the "已转译" badge + card).
+ *   - `/send`       POST {text} → agent.followup with the `intent-refiner` source mark
+ *                   so the message is NOT re-refined (anti-loop). Used by "用原文重发".
  * @module dsh-intent-refiner
  */
 import type { Context } from '@deepseek-ai/cordis';
@@ -45,10 +52,5 @@ export interface Config {
 }
 /** Schemastery validation for {@link Config}. */
 export declare const Config: z<Config>;
-/**
- * Registers a prepended `agent/pre-step` listener for the lifetime of `ctx`.
- * On the first step of a turn, it collects the incoming user message, refines it
- * when needed, and swaps in the rewritten text. Kept passive while disabled.
- */
 export declare function apply(ctx: Context, config: Config): void;
 //# sourceMappingURL=index.d.ts.map

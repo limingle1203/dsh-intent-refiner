@@ -1,70 +1,44 @@
-import { Context } from '@deepseek-ai/cordis'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
-import { brandString } from '@deepseek-ai/dsh-brand'
-import * as intentRefiner from '../lib/index.js'
+// Pure-function tests for the refine pipeline (no host packages needed).
+import { render, ruleIntent, tooLong, shouldSkip } from '../lib/engine/refine.js'
 
-// 假模型：记录每次收到的请求，返回固定文本
-class MockAdapter extends LlmAdapter {
-  requests = []
-  constructor() { super() }
-  resolveModel(provider, model) { return Promise.resolve({ provider, id: model, name: model }) }
-  async * stream(options) {
-    this.requests.push(options)
-    const text = '收到，我会先核对数据口径，再整理成给老板的简明汇报。'
-    yield { type: 'block-start', index: 0, blockType: 'text' }
-    for (const c of text) yield { type: 'text-delta', index: 0, text: c }
-    yield { type: 'block-end', index: 0, block: { type: 'text', text } }
-    yield { type: 'usage', usage: { inputTokens: 10, outputTokens: text.length } }
-    yield { type: 'finish', reason: { kind: 'stop' } }
-  }
+let failed = 0
+function check(name, ok, extra) {
+  console.log(`${ok ? '✅' : '❌'} ${name}${ok || extra === undefined ? '' : ' — ' + JSON.stringify(extra)}`)
+  if (!ok) failed += 1
 }
 
-function waitForIdle(ctx, agent) {
-  return new Promise((resolve) => {
-    const off = ctx.on('agent/status', ({ agent: a, status }) => {
-      if (a === agent && status === 'idle') { off(); resolve() }
-    })
-  })
+const original = '帮我看看这个季度的数据，好像不太对，随便整理一下给老板发过去'
+
+// 1. 模型给了 rewritten → 直接用它当要粘贴的话，不带「原话/目标」标签
+{
+  const intent = { ...ruleIntent(original), rewritten: '请帮我看一下这个季度的数据，核对有没有错，整理成一份简明汇报给老板。', goal: '整理数据' }
+  const out = render(intent, original)
+  check('render 优先用 rewritten', out === intent.rewritten, out)
+  check('rewritten 不带原话/目标标签', !/原话：|目标：/.test(out), out)
 }
 
-async function main() {
-  const ctx = new Context()
-  await mountAgentLoopTestDependencies(ctx, { systemPrompt: {} })
-  const harness = await mountAgentLoopTestHarness(ctx)
-  const mock = new MockAdapter()
-  ctx.llm.registerAdapter(['mock'], mock)
-  await ctx.plugin(intentRefiner, {
-    enabled: true, mode: 'direct', riskLevel: 'balanced', provider: 'rule',
-    model: '', llmProvider: 'deepseek', baseUrl: '', apiKey: '', timeoutMs: 1500,
-  })
-  const agent = await harness.create(brandString('e2e-session'), { provider: 'mock', model: 'mock-model' })
-
-  const input = '帮我看看这个季度的数据，好像不太对，随便整理一下给老板发过去'
-  agent.followup(createUserMessage({ content: [{ type: 'text', text: input }], source: { kind: 'user' } }))
-  await waitForIdle(ctx, agent)
-
-  const req = mock.requests[0]
-  const modelSaw = req.messages
-    .map(m => (m.content ?? []).filter(b => b.type === 'text').map(b => b.text).join(''))
-    .join(' | ')
-  console.log('=== 模型实际收到的消息 ===')
-  console.log(modelSaw)
-  console.log('')
-
-  const refined = modelSaw.includes('【任务目标】')
-  const events = agent.session.snapshotEvents()
-  const finalText = events
-    .filter(e => e.type === 'assistant/message')
-    .map(e => e.data.message.content.filter(b => b.type === 'text').map(b => b.text).join(''))
-    .join('')
-
-  console.log('转译是否生效（模型收到【任务目标】）:', refined ? '✅ 是' : '❌ 否')
-  console.log('Agent 最终回复:', JSON.stringify(finalText))
-
-  await ctx.fiber.dispose()
-  if (refined) { console.log('\n🎉 端到端验证通过：输入 → 转译 → 执行'); process.exit(0) }
-  console.log('\n❌ 转译未生效'); process.exit(1)
+// 2. 老输出（没有 rewritten）→ 保留兜底格式
+{
+  const out = render({ ...ruleIntent(original), constraints: ['保持简洁'] }, original)
+  check('无 rewritten 时退回原话/目标', out.includes('原话：') && out.includes('目标：') && out.includes('约束：'), out)
 }
 
-main().catch(e => { console.error(e); process.exit(1) })
+// 3. tooLong：允许约 2 倍 + 200，再长就拦
+{
+  check('短改写不拦', !tooLong(original, original + '补一句'))
+  check('超长改写被拦', tooLong('短', 'x'.repeat(500)))
+}
+
+// 4. ruleIntent：离线不改写
+{
+  const r = ruleIntent(original)
+  check('ruleIntent 不改写', r.goal === original.replace(/[，。！？、；\s]+$/u, '') && r.rewritten === undefined)
+}
+
+// 5. shouldSkip 兼容性还在
+check('寒暄被跳过', shouldSkip('早安') && shouldSkip('ok') && shouldSkip('念念'))
+check('命令被跳过', shouldSkip('/help 我该怎么办才好呢'))
+check('长日常话不跳过', !shouldSkip(original))
+
+console.log(failed === 0 ? '\n🎉 全部通过' : `\n❌ ${failed} 项失败`)
+process.exit(failed === 0 ? 0 : 1)
